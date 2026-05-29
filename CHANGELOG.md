@@ -5,6 +5,25 @@ All notable changes to `@allstak/vue` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] — 2026-05-30
+
+### Added
+
+- **Automatic vue-router instrumentation.** `AllStakPlugin` now installs router
+  navigation instrumentation on its own — no manual `installRouterInstrumentation`
+  call required. The plugin resolves the router from the new `router` option or,
+  failing that, from `app.config.globalProperties.$router` (set by
+  `app.use(router)`), then wires navigation spans and breadcrumbs automatically.
+  - On by default via the new `autoInstrumentRouter` option (`true`); set it to
+    `false` to opt out and wire instrumentation by hand.
+  - Safe no-op when vue-router isn't installed or no router can be resolved.
+  - `installRouterInstrumentation` is now idempotent, so automatic and manual
+    instrumentation of the same router never double-register navigation guards.
+  - The manual `installRouterInstrumentation` / `useAllStakRouter` exports are
+    unchanged and still available.
+
+[0.2.0]: https://github.com/AllStak/allstak-vue/releases/tag/v0.2.0
+
 ## [0.1.0] — 2026-05-29
 
 Initial release of the official AllStak SDK for Vue 3.

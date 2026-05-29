@@ -3,8 +3,21 @@ import type { Span } from '@allstak/js';
 import type { Router } from 'vue-router';
 
 /**
+ * Marker set on a router instance once its navigation guards are installed,
+ * so manual and automatic instrumentation can't both register guards on the
+ * same router. Shared with the plugin's auto-install path.
+ */
+const ROUTER_INSTRUMENTED = '__allstak_router_instrumented__';
+
+/**
  * Instrument vue-router so every route change opens a navigation span +
  * a breadcrumb.
+ *
+ * As of v0.2.0 the {@link AllStakPlugin} calls this automatically when it
+ * can resolve a router (default-on, see `autoInstrumentRouter`), so most
+ * apps no longer need to call it by hand. It remains exported for apps that
+ * opt out of auto-instrumentation or want to wire a router the plugin can't
+ * reach. Calling it more than once on the same router is a safe no-op.
  *
  *   import { createRouter } from 'vue-router';
  *   import { installRouterInstrumentation } from '@allstak/vue';
@@ -18,6 +31,12 @@ import type { Router } from 'vue-router';
  *   useAllStakRouter(router);
  */
 export function installRouterInstrumentation(router: Router) {
+  // Idempotency guard: never double-register navigation guards on a router
+  // that is already instrumented (manually or by the plugin's auto path).
+  const marked = router as Router & { [ROUTER_INSTRUMENTED]?: boolean };
+  if (marked[ROUTER_INSTRUMENTED]) return;
+  marked[ROUTER_INSTRUMENTED] = true;
+
   let activeNavSpan: Span | null = null;
 
   router.beforeEach((to, from) => {

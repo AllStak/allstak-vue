@@ -230,6 +230,137 @@ describe('router instrumentation', () => {
   });
 });
 
+describe('AllStakPlugin auto router instrumentation', () => {
+  // A fake router that records guard registration the same way a real
+  // vue-router instance exposes beforeEach/afterEach/onError.
+  function makeFakeRouter() {
+    const registered = { beforeEach: 0, afterEach: 0, onError: 0 };
+    const guards: {
+      beforeEach?: (to: unknown, from: unknown) => void;
+      afterEach?: () => void;
+      onError?: (err: unknown) => void;
+    } = {};
+    return {
+      beforeEach(fn: (to: unknown, from: unknown) => void) {
+        registered.beforeEach += 1;
+        guards.beforeEach = fn;
+      },
+      afterEach(fn: () => void) {
+        registered.afterEach += 1;
+        guards.afterEach = fn;
+      },
+      onError(fn: (err: unknown) => void) {
+        registered.onError += 1;
+        guards.onError = fn;
+      },
+      registered,
+      guards,
+    };
+  }
+
+  it('auto-instruments a router passed via the `router` option', () => {
+    const router = makeFakeRouter();
+    const app = createApp(defineComponent({ render: () => h('div') }));
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    app.use(AllStakPlugin, { apiKey: 'ask_test', skipInit: true, router: router as any });
+
+    expect(router.registered.beforeEach).toBe(1);
+
+    // The auto-installed guard produces navigation spans + breadcrumbs.
+    router.guards.beforeEach?.(
+      { fullPath: '/auto', path: '/auto', name: 'auto', params: {}, query: {} },
+      { fullPath: '/', path: '/', name: 'home', params: {}, query: {} },
+    );
+    expect(calls.spans).toHaveLength(1);
+    expect(calls.spans[0].op).toBe('navigation');
+    expect(calls.addBreadcrumb[0].type).toBe('navigation');
+
+    app.mount(document.createElement('div'));
+    app.unmount();
+  });
+
+  it('auto-instruments the router exposed on globalProperties.$router', () => {
+    const router = makeFakeRouter();
+    const app = createApp(defineComponent({ render: () => h('div') }));
+    // Simulate `app.use(router)` having run before our plugin.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    app.config.globalProperties.$router = router as any;
+    app.use(AllStakPlugin, { apiKey: 'ask_test', skipInit: true });
+
+    expect(router.registered.beforeEach).toBe(1);
+    app.mount(document.createElement('div'));
+    app.unmount();
+  });
+
+  it('prefers the explicit `router` option over globalProperties.$router', () => {
+    const optionRouter = makeFakeRouter();
+    const globalRouter = makeFakeRouter();
+    const app = createApp(defineComponent({ render: () => h('div') }));
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    app.config.globalProperties.$router = globalRouter as any;
+    app.use(AllStakPlugin, {
+      apiKey: 'ask_test',
+      skipInit: true,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      router: optionRouter as any,
+    });
+
+    expect(optionRouter.registered.beforeEach).toBe(1);
+    expect(globalRouter.registered.beforeEach).toBe(0);
+    app.mount(document.createElement('div'));
+    app.unmount();
+  });
+
+  it('does not register guards when autoInstrumentRouter is false', () => {
+    const router = makeFakeRouter();
+    const app = createApp(defineComponent({ render: () => h('div') }));
+    app.use(AllStakPlugin, {
+      apiKey: 'ask_test',
+      skipInit: true,
+      autoInstrumentRouter: false,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      router: router as any,
+    });
+
+    expect(router.registered.beforeEach).toBe(0);
+    app.mount(document.createElement('div'));
+    app.unmount();
+  });
+
+  it('is a safe no-op when no router can be resolved', () => {
+    const app = createApp(defineComponent({ render: () => h('div') }));
+    expect(() =>
+      app.use(AllStakPlugin, { apiKey: 'ask_test', skipInit: true }),
+    ).not.toThrow();
+    app.mount(document.createElement('div'));
+    app.unmount();
+    expect(calls.spans).toHaveLength(0);
+  });
+
+  it('does not double-instrument a router reached via option and globals', () => {
+    const router = makeFakeRouter();
+    const app = createApp(defineComponent({ render: () => h('div') }));
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    app.config.globalProperties.$router = router as any;
+    app.use(AllStakPlugin, {
+      apiKey: 'ask_test',
+      skipInit: true,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      router: router as any,
+    });
+
+    // Single registration even though the router is reachable twice.
+    expect(router.registered.beforeEach).toBe(1);
+
+    // A subsequent manual call on the same router is also a no-op.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    installRouterInstrumentation(router as any);
+    expect(router.registered.beforeEach).toBe(1);
+    app.mount(document.createElement('div'));
+    app.unmount();
+  });
+});
+
 describe('useAllStakUser composable', () => {
   it('sets the user on mount and clears it (setUser({})) on unmount', async () => {
     const Comp = defineComponent({

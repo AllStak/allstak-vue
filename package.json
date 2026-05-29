@@ -1,6 +1,6 @@
 {
   "name": "@allstak/vue",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Official AllStak SDK for Vue 3 — error tracking, structured logs, distributed tracing, and observability for Vue applications.",
   "keywords": [
     "vue",
